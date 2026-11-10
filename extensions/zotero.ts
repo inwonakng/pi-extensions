@@ -103,7 +103,7 @@ export default function zotero(pi: ExtensionAPI): void {
 	pi.on("session_shutdown", () => connection.abort());
 
 	pi.registerCommand("zotero-login", {
-		description: "Save a Zotero web API key for Pi completion and zotero-cli (library, notes, files, write access required)",
+		description: "Save a Zotero web API key for Pi completion and zotero-tools (library, notes, files, write access required)",
 		handler: async (args, ctx) => {
 			if (args.trim()) { ctx.ui.notify("Run /zotero-login without arguments. Enter the key only in the dialog, not in chat.", "warning"); return; }
 			if (!ctx.hasUI || process.env.PI_INTERACTION_MODE === "noninteractive") {
@@ -115,7 +115,7 @@ export default function zotero(pi: ExtensionAPI): void {
 				const userID = await login(key, connection.signal);
 				reset();
 				ctx.ui.setStatus("zotero", undefined);
-				ctx.ui.notify(`Zotero web access saved for user ${userID} in ${configPath} (0600, plaintext). Pi completion and zotero-cli share it.`, "info");
+				ctx.ui.notify(`Zotero web access saved for user ${userID} in ${configPath} (0600, plaintext). Pi completion and zotero-tools share it.`, "info");
 			} catch (error) { ctx.ui.notify(error instanceof Error ? error.message : "Zotero login failed.", "error"); }
 		},
 	});

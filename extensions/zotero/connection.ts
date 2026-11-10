@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 
 export const API = "https://api.zotero.org";
-// Use the CLI's native credential store so ordinary zotero-cli commands work too.
+// Preserve the shared Pi/zotero-tools credential store across the CLI migration.
 export const configPath = join(homedir(), ".config", "zotero-mcp", "config.json");
 export type Credentials = { apiKey: string; userID: string };
 type Config = Record<string, unknown> & { client_env?: Record<string, string> };
