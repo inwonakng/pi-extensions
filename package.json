@@ -9,9 +9,7 @@
       "./extensions/litellm.ts",
       "./extensions/question.ts",
       "./extensions/todowrite.ts",
-      "./extensions/web-search/index.ts",
-      "./extensions/zotero-reader.ts",
-      "./extensions/zotero.ts"
+      "./extensions/web-search/index.ts"
     ]
   },
   "dependencies": {
