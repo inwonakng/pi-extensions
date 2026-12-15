@@ -9,8 +9,8 @@ export default function (pi: ExtensionAPI) {
     name: "web_search",
     defaultActive: false,
     label: "Web Search",
-    description: "Search the web through multiple free, keyless providers and merge their results. Returns titles, URLs, available excerpts or page content, provider provenance, and any provider failures.",
-    promptSnippet: "Search the web and return merged results with source URLs and available content.",
+    description: "Search the web through multiple free, keyless providers and merge their results. Returns titles, URLs, snippets (up to 1,000 characters), providers and failures. Output is capped at 20,000 characters and reports truncation. Use web_fetch for page content.",
+    promptSnippet: "Search the web and return merged results with source URLs and short snippets.",
     promptGuidelines: [
       "Use web_search when the user asks for current, external, or web-sourced information.",
       "Cite URLs from web_search or web_fetch when answering factual web questions.",
@@ -23,7 +23,7 @@ export default function (pi: ExtensionAPI) {
       if (!params.query.trim()) throw new Error("Search query must not be blank");
       const response = await searchWeb(params.query, params.limit ?? 5, configuredProviders(pi.getSettings()), signal);
       return {
-        content: [{ type: "text", text: JSON.stringify(response, null, 2) }],
+        content: [{ type: "text", text: JSON.stringify(response) }],
         details: response,
         isError: response.providers.length === 0,
       };

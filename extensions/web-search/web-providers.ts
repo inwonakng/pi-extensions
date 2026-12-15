@@ -6,14 +6,15 @@ export type SearchResult = {
   title: string;
   url: string;
   snippet: string;
-  content?: string;
   providers: WebProvider[];
 };
+type SearchCandidate = SearchResult & { fallback: string };
 export type SearchResponse = {
   query: string;
   results: SearchResult[];
   providers: { provider: WebProvider; results: number }[];
   failures: WebFailure[];
+  truncated: boolean;
 };
 export type WebPage = {
   url: string;
@@ -121,7 +122,23 @@ function checkResponse(value: unknown): Record<string, unknown> {
   return data;
 }
 
-async function searchProvider(provider: WebProvider, query: string, limit: number, signal?: AbortSignal): Promise<SearchResult[]> {
+const MAX_SNIPPET_CHARS = 1_000;
+const MAX_SEARCH_CHARS = 20_000;
+
+function searchKey(value: string): string {
+  const url = new URL(value);
+  url.hash = "";
+  url.hostname = url.hostname.replace(/^www\./, "");
+  url.pathname = url.pathname.replace(/\/+$/, "");
+  const params = new URLSearchParams();
+  for (const [name, value] of url.searchParams) {
+    if (!/^(utm_.*|fbclid|gclid)$/i.test(name)) params.append(name, value);
+  }
+  url.search = params.toString();
+  return url.href;
+}
+
+async function searchProvider(provider: WebProvider, query: string, limit: number, signal?: AbortSignal): Promise<SearchCandidate[]> {
   let response: unknown;
   switch (provider) {
     case "exa":
@@ -149,9 +166,10 @@ async function searchProvider(provider: WebProvider, query: string, limit: numbe
   return rows.map(row => {
     const item = record(row);
     const url = webUrl(text(item.url));
-    const snippet = text(item.snippet) || text(item.description);
-    const content = text(item.text) || text(item.markdown) || text(item.content) || passages(item.excerpts) || passages(item.highlights);
-    return { title: text(item.title) || url, url, snippet, ...(content ? { content } : {}), providers: [provider] };
+    const snippet = text(item.snippet).trim() || text(item.description).trim();
+    const fallback = snippet ? "" : passages(item.excerpts).trim() || passages(item.highlights).trim()
+      || text(item.text).trim() || text(item.markdown).trim() || text(item.content).trim();
+    return { title: text(item.title) || url, url, snippet, fallback, providers: [provider] };
   });
 }
 
@@ -166,32 +184,49 @@ export async function searchWeb(query: string, limit: number, providers: readonl
     }
   }));
   signal?.throwIfAborted();
-  const merged = new Map<string, SearchResult>();
+  const merged = new Map<string, SearchCandidate>();
   const longest = Math.max(0, ...responses.map(response => response.results.length));
   // Round-robin preserves each provider's ordering without inventing a relevance score.
   for (let rank = 0; rank < longest; rank++) {
     for (const response of responses) {
       const result = response.results[rank];
       if (!result) continue;
-      const url = new URL(result.url);
-      url.hash = "";
-      const key = url.href;
+      const key = searchKey(result.url);
       const existing = merged.get(key);
       if (!existing) {
-        merged.set(key, { ...result, url: key });
+        merged.set(key, result);
       } else {
         if (!existing.providers.includes(response.provider)) existing.providers.push(response.provider);
-        if (result.snippet.length > existing.snippet.length) existing.snippet = result.snippet;
-        if ((result.content?.length ?? 0) > (existing.content?.length ?? 0)) existing.content = result.content;
+        existing.snippet ||= result.snippet;
+        existing.fallback ||= result.fallback;
       }
     }
   }
-  return {
-    query,
-    results: [...merged.values()].slice(0, limit),
-    providers: responses.filter(response => response.error === undefined).map(({ provider, results }) => ({ provider, results: results.length })),
-    failures: responses.filter(response => response.error !== undefined).map(response => ({ provider: response.provider, error: response.error! })),
-  };
+  const output: SearchResponse = { query: "", results: [], providers: [], failures: [], truncated: false };
+  function clip(value: string, max: number): string {
+    if (value.length <= max) return value;
+    output.truncated = true;
+    return value.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+  }
+  output.query = clip(query, 1_000);
+  for (const { provider, results, error } of responses) {
+    if (error === undefined) output.providers.push({ provider, results: results.length });
+    else output.failures.push({ provider, error: clip(error, 500) });
+  }
+  // Count JSON escaping and metadata. Skip oversized rows rather than cutting a URL or JSON value.
+  let remaining = MAX_SEARCH_CHARS - JSON.stringify(output).length;
+  for (const { title, url, snippet, fallback, providers } of merged.values()) {
+    if (output.results.length >= limit) break;
+    const result = { title: clip(title, 500), url, snippet: clip(snippet || fallback, MAX_SNIPPET_CHARS), providers };
+    const size = JSON.stringify(result).length + (output.results.length ? 1 : 0);
+    if (size > remaining) {
+      output.truncated = true;
+      continue;
+    }
+    output.results.push(result);
+    remaining -= size;
+  }
+  return output;
 }
 
 export async function extractWeb(provider: WebProvider, url: string, signal?: AbortSignal): Promise<WebPage> {
